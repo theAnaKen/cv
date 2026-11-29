@@ -3,41 +3,6 @@
    ========================================================================== */
 
 document.addEventListener('DOMContentLoaded', () => {
-  
-  // -1. Hero Image Preloader & Loading Animation
-  const heroLoader = document.getElementById('heroLoader');
-  if (heroLoader) {
-    function getHeroImageSrc() {
-      const width = window.innerWidth;
-      if (width <= 300) return './assets/hero/300px phone.png';
-      if (width <= 600) return './assets/hero/phone.png';
-      if (width <= 900) return './assets/hero/900px.png';
-      if (width <= 1060) return './assets/hero/tab.png';
-      return './assets/hero/1st home page.png';
-    }
-
-    const heroImg = new Image();
-    heroImg.src = getHeroImageSrc();
-
-    let dismissed = false;
-    const hideHeroLoader = () => {
-      if (dismissed) return;
-      dismissed = true;
-      heroLoader.classList.add('fade-out');
-      setTimeout(() => {
-        heroLoader.style.display = 'none';
-      }, 520);
-    };
-
-    if (heroImg.complete) {
-      hideHeroLoader();
-    } else {
-      heroImg.addEventListener('load', hideHeroLoader);
-      heroImg.addEventListener('error', hideHeroLoader);
-      // Fallback timeout so loader never hangs
-      setTimeout(hideHeroLoader, 4000);
-    }
-  }
 
   // 0. Theme Toggle (Dark theme by default)
   const themeToggleBtn = document.getElementById('themeToggleBtn');
@@ -68,6 +33,21 @@ document.addEventListener('DOMContentLoaded', () => {
   let isSnapping = false;
   let lastScrollTop = 0;
   let snapTimeout = null;
+  let smoothRafId = null;
+  let smoothCurrentY = window.pageYOffset || document.documentElement.scrollTop || 0;
+  let smoothTargetY = smoothCurrentY;
+  let lastWheelFrameTime = 0;
+
+  const cancelSmoothWheel = () => {
+    if (smoothRafId !== null) {
+      cancelAnimationFrame(smoothRafId);
+      smoothRafId = null;
+    }
+    document.documentElement.style.scrollBehavior = '';
+    const nowY = window.pageYOffset || document.documentElement.scrollTop || 0;
+    smoothCurrentY = nowY;
+    smoothTargetY = nowY;
+  };
 
   const stickyNavbar = document.getElementById('stickyNavbar');
   const scrollIndicatorBtn = document.getElementById('scrollIndicatorBtn');
@@ -174,6 +154,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Function to smoothly scroll above the navbar to the very top (Hero landing)
   const scrollToTop = (callback) => {
+    cancelSmoothWheel();
     isSnapping = true;
     if (snapTimeout) {
       clearTimeout(snapTimeout);
@@ -211,6 +192,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const smoothScrollToTarget = (targetElement) => {
     if (!targetElement) return;
 
+    cancelSmoothWheel();
     isSnapping = true;
     if (snapTimeout) {
       clearTimeout(snapTimeout);
@@ -434,6 +416,7 @@ document.addEventListener('DOMContentLoaded', () => {
         clearTimeout(snapTimeout);
         snapTimeout = null;
       }
+      cancelSmoothWheel();
       isSnapping = true;
       window.scrollTo({ top: heroHeight, behavior: 'smooth' });
       setTimeout(() => { isSnapping = false; }, 600);
@@ -447,6 +430,7 @@ document.addEventListener('DOMContentLoaded', () => {
         clearTimeout(snapTimeout);
         snapTimeout = null;
       }
+      cancelSmoothWheel();
       isSnapping = true;
       window.scrollTo({ top: 0, behavior: 'smooth' });
       setTimeout(() => { isSnapping = false; }, 600);
@@ -454,29 +438,28 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // 0 wait time fallback once user releases/pauses scroll before threshold
+    // Wait until wheel glide settles before snapping hero back or forward
     clearTimeout(snapTimeout);
     snapTimeout = setTimeout(() => {
       const scrolledNow = window.pageYOffset || document.documentElement.scrollTop;
 
-      // Guard: strictly ignore if user has reached or passed the hero/navbar
-      if (scrolledNow >= heroHeight - 5 || isSnapping) {
+      // Guard: ignore while smooth wheel glide is actively animating or below hero
+      if (scrolledNow >= heroHeight - 5 || isSnapping || smoothRafId !== null) {
         return;
       }
 
+      cancelSmoothWheel();
       isSnapping = true;
       if (scrolledNow >= snapThreshold) {
-        // Halfway or more scrolled within hero -> snap down to position navbar at top
         window.scrollTo({ top: heroHeight, behavior: 'smooth' });
       } else if (scrolledNow > 0) {
-        // Less than halfway -> snap back to top of hero
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else {
         isSnapping = false;
         return;
       }
       setTimeout(() => { isSnapping = false; }, 600);
-    }, 0);
+    }, 160);
 
     lastScrollTop = currentScrollTop;
   }, { passive: true });
@@ -594,6 +577,101 @@ document.addEventListener('DOMContentLoaded', () => {
 
     window.addEventListener('scroll', updateScrollProgress, { passive: true });
     updateScrollProgress();
+  }
+
+  // --------------------------------------------------------------------------
+  // 9. Smooth Damped Momentum Scrolling Across the Page
+  // --------------------------------------------------------------------------
+  const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!prefersReducedMotion) {
+    const canScrollNestedContainer = (startEl, deltaY) => {
+      let el = startEl;
+      while (el && el !== document.body && el !== document.documentElement) {
+        if (el.nodeType === 1) {
+          const style = window.getComputedStyle(el);
+          const overflowY = style.overflowY;
+          if ((overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 2) {
+            if (deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;
+            if (deltaY < 0 && el.scrollTop > 1) return true;
+          }
+        }
+        el = el.parentElement;
+      }
+      return false;
+    };
+
+    const stepSmoothScroll = (timestamp) => {
+      if (!lastWheelFrameTime) lastWheelFrameTime = timestamp;
+      const dt = Math.min(0.05, Math.max(0.001, (timestamp - lastWheelFrameTime) / 1000));
+      lastWheelFrameTime = timestamp;
+
+      // Exponential frame-rate independent damping
+      const ease = 1 - Math.exp(-10.5 * dt);
+      const diff = smoothTargetY - smoothCurrentY;
+
+      if (Math.abs(diff) <= 0.6) {
+        window.scrollTo({ top: Math.round(smoothTargetY), behavior: 'instant' });
+        smoothCurrentY = smoothTargetY;
+        smoothRafId = null;
+        lastWheelFrameTime = 0;
+        document.documentElement.style.scrollBehavior = '';
+        return;
+      }
+
+      smoothCurrentY += diff * ease;
+      window.scrollTo({ top: smoothCurrentY, behavior: 'instant' });
+      smoothRafId = requestAnimationFrame(stepSmoothScroll);
+    };
+
+    window.addEventListener('wheel', (e) => {
+      // Allow browser zoom, horizontal gestures, open modals, or programmatic snaps
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (document.body.style.overflow === 'hidden') return;
+      if (isSnapping) return;
+
+      // Normalize delta across pixel / line / page modes
+      let deltaY = e.deltaY;
+      if (e.deltaMode === 1) deltaY *= 34;
+      else if (e.deltaMode === 2) deltaY *= window.innerHeight * 0.85;
+
+      if (Math.abs(deltaY) < 0.01) return;
+
+      // Respect nested scrollable regions (like .events-scroll-container)
+      if (canScrollNestedContainer(e.target, deltaY)) {
+        cancelSmoothWheel();
+        return;
+      }
+
+      e.preventDefault();
+
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      if (smoothRafId === null) {
+        const currentY = window.pageYOffset || document.documentElement.scrollTop || 0;
+        smoothCurrentY = currentY;
+        smoothTargetY = currentY;
+      }
+
+      smoothTargetY = Math.max(0, Math.min(maxScroll, smoothTargetY + deltaY));
+      document.documentElement.style.scrollBehavior = 'auto';
+
+      if (smoothRafId === null) {
+        lastWheelFrameTime = 0;
+        smoothRafId = requestAnimationFrame(stepSmoothScroll);
+      }
+    }, { passive: false });
+
+    // Cancel stale wheel momentum if user grabs the scrollbar or uses keyboard navigation
+    window.addEventListener('mousedown', (e) => {
+      if (e.clientX >= document.documentElement.clientWidth - 2) {
+        cancelSmoothWheel();
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) {
+        cancelSmoothWheel();
+      }
+    });
   }
 
 });

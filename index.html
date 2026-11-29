@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
-    href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Caveat:wght@600;700&family=Great+Vibes&family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Caveat:wght@600;700&family=Great+Vibes&family=Outfit:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
 
   <link rel="stylesheet" href="styles.css">
@@ -31,13 +31,89 @@
     <!-- ==================== SECTION 2: HERO LANDING PAGE ==================== -->
     <section id="hero" class="hero-section snap-section">
 
-      <!-- Hero Image Loading Animation -->
-      <div class="hero-loader" id="heroLoader" aria-label="Loading hero image">
-        <div class="hero-loader-card">
-          <div class="hero-spinner-ring"></div>
-          <div class="hero-loader-text">Loading portfolio...</div>
-          <div class="hero-loader-bar">
-            <div class="hero-loader-progress"></div>
+      <!-- Top-Left Navy Organic Blob & Gold Accent Curve -->
+      <svg class="hero-blob-tl" viewBox="0 0 360 320" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path class="hero-blob-fill"
+          d="M0 0H265C245 55 215 92 155 102C102 111 72 145 52 195C34 240 15 268 0 280V0Z" />
+        <path class="hero-blob-stroke"
+          d="M150 0C122 52 92 78 78 135C64 192 42 252 -5 292" stroke-width="2.5" stroke-linecap="round" />
+      </svg>
+
+      <!-- Subtle Top-Center Ambient Blob -->
+      <svg class="hero-blob-top" viewBox="0 0 420 220" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M20 0C10 85 65 175 165 185C275 196 340 120 400 0H20Z" fill="currentColor" />
+      </svg>
+
+      <!-- Bottom Flowing Golden Waves & BIT Mesra Campus Strip -->
+      <div class="hero-building-strip" aria-hidden="true">
+        <svg class="hero-wave hero-wave-1" viewBox="0 0 1440 260" preserveAspectRatio="none"
+          xmlns="http://www.w3.org/2000/svg">
+          <path d="M0 175C220 110 420 215 680 145C920 80 1180 165 1440 110V260H0V175Z" fill="currentColor" />
+        </svg>
+        <svg class="hero-wave hero-wave-2" viewBox="0 0 1440 220" preserveAspectRatio="none"
+          xmlns="http://www.w3.org/2000/svg">
+          <path d="M0 130C280 205 560 75 860 155C1120 225 1290 120 1440 150V220H0V130Z" fill="currentColor" />
+        </svg>
+        <img src="./assets/hero/bitmesra-cutout.webp" alt="BIT Mesra Campus" class="hero-building-img" decoding="async">
+      </div>
+
+      <!-- Main Hero Content Grid -->
+      <div class="hero-container">
+        <!-- Left Column: Typography & Bio -->
+        <div class="hero-content">
+          <span class="hero-greeting">HELLO, I’M</span>
+          <h1 class="hero-title">Anubhav</h1>
+          <div class="hero-badge-text">
+            <span class="hero-badge-line" aria-hidden="true"></span>
+            <span class="hero-badge-label">IMBA STUDENT AT BIT MESRA</span>
+          </div>
+          <p class="hero-description">
+            An <strong>IMBA student at BIT Mesra</strong> who enjoys understanding what drives customers and how brands
+            create meaningful connections with their audience. I have a keen interest in marketing strategy, consumer
+            behaviour, market research, economics, and brand communication.
+          </p>
+        </div>
+
+        <!-- Right Column: Golden Backdrop, Portrait Cutout & Handwritten Callout -->
+        <div class="hero-visual">
+          <!-- Portrait Wrapper (anchors circle, sparkles, and handwritten callout directly to portrait) -->
+          <div class="hero-portrait-clip">
+            <div class="hero-circle-mask" aria-hidden="true">
+              <div class="hero-gold-circle"></div>
+            </div>
+
+            <!-- Two Floating Yellow Teardrop Outlines -->
+            <svg class="hero-sparkles" viewBox="0 0 60 56" fill="none" xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true">
+              <path d="M22 6C26 14 34 26 30 31C26 36 17 26 15 17C14 11 19 3 22 6Z" stroke="#F4B942" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M8 31C16 32 28 36 26 42C24 47 13 43 7 38C4 35 4 30 8 31Z" stroke="#F4B942" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+
+            <!-- Main Portrait Cutout -->
+            <img src="./assets/hero/anubhav-cutout.webp" alt="Anubhav" class="hero-portrait-cutout" fetchpriority="high">
+
+            <!-- Handwritten Callout: Ideas / Markets / People / Impact -->
+            <div class="annotation-container" aria-hidden="true">
+              <svg class="swoosh-arrow" viewBox="0 0 70 70" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M58 8C38 14 22 28 13 54" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
+                <path d="M10 42L12.5 55.5L25 50" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+                  stroke-linejoin="round" />
+              </svg>
+              <div class="handwritten-notes">
+                <span>Ideas</span>
+                <span>Markets</span>
+                <span>People</span>
+                <span class="impact-word">
+                  Impact
+                  <svg class="impact-underline" viewBox="0 0 90 22" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M4 10L68 4L20 14L84 11" stroke="#F4B942" stroke-width="2.5" stroke-linecap="round"
+                      stroke-linejoin="round" />
+                  </svg>
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
