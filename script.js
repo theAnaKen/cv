@@ -472,11 +472,27 @@ document.addEventListener('DOMContentLoaded', () => {
   const certButtons = document.querySelectorAll('.btn-certificate');
   let lastFocusedElement = null;
 
-  function openCertificate(imageSrc, altText) {
+  function openCertificate(imageSrc, altText, medSrc, lqipSrc, aspect) {
     if (!certModal || !certImg) return;
     lastFocusedElement = document.activeElement;
-    certImg.src = imageSrc;
+    if (aspect) {
+      certImg.style.setProperty('--cert-ar', aspect);
+    } else {
+      certImg.style.removeProperty('--cert-ar');
+    }
     certImg.alt = altText || 'Certificate Preview';
+
+    if (window.__upgradeProgressiveImg && (lqipSrc || medSrc)) {
+      window.__upgradeProgressiveImg(certImg, {
+        lqip: lqipSrc || medSrc || imageSrc,
+        med: medSrc || '',
+        full: imageSrc
+      });
+    } else {
+      certImg.removeAttribute('data-img-stage');
+      certImg.src = imageSrc;
+    }
+
     certModal.classList.add('active');
     certModal.setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
@@ -499,9 +515,12 @@ document.addEventListener('DOMContentLoaded', () => {
   certButtons.forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
-      const certSrc = btn.getAttribute('data-certificate') || './assets/events/internico.jpg';
+      const certSrc = btn.getAttribute('data-certificate') || './assets/events/internico.webp';
+      const certMed = btn.getAttribute('data-certificate-med') || '';
+      const certLqip = btn.getAttribute('data-certificate-lqip') || '';
+      const certAr = btn.getAttribute('data-certificate-ar') || '';
       const certTitle = btn.getAttribute('data-title') || 'Certificate';
-      openCertificate(certSrc, certTitle);
+      openCertificate(certSrc, certTitle, certMed, certLqip, certAr);
     });
   });
 
@@ -672,6 +691,40 @@ document.addEventListener('DOMContentLoaded', () => {
         cancelSmoothWheel();
       }
     });
+  }
+
+  // --------------------------------------------------------------------------
+  // 10. Below-the-Fold Progressive Image Hydration
+  //     Prioritizes Hero first, then progressively upgrades nav/logos/clubs
+  // --------------------------------------------------------------------------
+  if (window.__upgradeProgressiveImg && window.__hydrateProgressive) {
+    const pendingProgressive = Array.from(
+      document.querySelectorAll('.progressive-img[data-full-src]')
+    ).filter(img => !img._progHydrated);
+
+    if (pendingProgressive.length > 0) {
+      if ('IntersectionObserver' in window) {
+        const imgObserver = new IntersectionObserver((entries) => {
+          entries.forEach(entry => {
+            if (entry.isIntersecting) {
+              const target = entry.target;
+              if (!target._progHydrated) {
+                window.__upgradeProgressiveImg(target);
+              }
+              imgObserver.unobserve(target);
+            }
+          });
+        }, { rootMargin: '450px 0px' });
+
+        pendingProgressive.forEach(img => imgObserver.observe(img));
+      }
+
+      // Finish hydrating any offscreen images cleanly once Hero & initial load settle
+      window.addEventListener('load', () => {
+        const scheduleIdle = window.requestIdleCallback || ((fn) => setTimeout(fn, 250));
+        scheduleIdle(() => window.__hydrateProgressive(document));
+      }, { once: true });
+    }
   }
 
 });

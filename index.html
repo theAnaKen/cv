@@ -21,6 +21,123 @@
     rel="stylesheet">
 
   <link rel="stylesheet" href="styles.css">
+
+  <script>
+    /* Multi-stage Progressive Image Upgrader: 0ms Inline LQIP -> Medium WebP -> Sharp Full-Res */
+    window.__upgradeProgressiveImg = function (img, sources) {
+      if (!img) return;
+      var lqipSrc = (sources && sources.lqip) || img.getAttribute('src') || '';
+      var medSrc = (sources && sources.med) || img.getAttribute('data-med-src') || '';
+      var fullSrc = (sources && sources.full) || img.getAttribute('data-full-src') || '';
+      if (!fullSrc) return;
+
+      var token = (img._progToken || 0) + 1;
+      img._progToken = token;
+      img._progHydrated = true;
+
+      if (img._prevBlobUrl) {
+        try { URL.revokeObjectURL(img._prevBlobUrl); } catch (e) {}
+        img._prevBlobUrl = null;
+      }
+
+      if (lqipSrc && img.getAttribute('src') !== lqipSrc) {
+        img.setAttribute('src', lqipSrc);
+      }
+      img.setAttribute('data-img-stage', 'lqip');
+
+      var fullReady = false;
+      function applyDecodedUrl(finalSrc, stageName, blobUrlToOwn) {
+        if (img._progToken !== token) {
+          if (blobUrlToOwn) try { URL.revokeObjectURL(blobUrlToOwn); } catch (e) {}
+          return;
+        }
+        if (stageName === 'med' && fullReady) {
+          if (blobUrlToOwn) try { URL.revokeObjectURL(blobUrlToOwn); } catch (e) {}
+          return;
+        }
+        var prevBlob = img._prevBlobUrl;
+        img._prevBlobUrl = blobUrlToOwn || null;
+        img.setAttribute('src', finalSrc);
+        img.setAttribute('data-img-stage', stageName);
+        if (prevBlob && prevBlob !== blobUrlToOwn) {
+          setTimeout(function () { try { URL.revokeObjectURL(prevBlob); } catch (e) {} }, 300);
+        }
+      }
+
+      function loadStage(url, stageName, priority) {
+        if (!url) return;
+        var canFetchBlob = typeof fetch === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && location.protocol !== 'file:';
+        if (canFetchBlob) {
+          var fetchOpts = {};
+          try { fetchOpts.priority = priority || 'auto'; } catch (e) {}
+          fetch(url, fetchOpts)
+            .then(function (res) {
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              return res.blob();
+            })
+            .then(function (blob) {
+              if (img._progToken !== token || (stageName === 'med' && fullReady)) return;
+              var blobUrl = URL.createObjectURL(blob);
+              var decoder = new Image();
+              decoder.decoding = 'async';
+              decoder.src = blobUrl;
+              var done = function () {
+                if (stageName === 'full') fullReady = true;
+                applyDecodedUrl(blobUrl, stageName, blobUrl);
+              };
+              if (typeof decoder.decode === 'function') {
+                decoder.decode().then(done).catch(function () {
+                  decoder.onload = done;
+                });
+              } else {
+                decoder.onload = done;
+              }
+            })
+            .catch(function () {
+              if (stageName === 'full' && img._progToken === token) {
+                img.setAttribute('data-img-stage', 'full');
+              }
+            });
+          return;
+        }
+
+        /* Fallback for file:// browsing */
+        var loader = new Image();
+        loader.decoding = 'async';
+        loader.src = url;
+        var onReady = function () {
+          if (stageName === 'full') fullReady = true;
+          var p = typeof loader.decode === 'function' ? loader.decode() : Promise.resolve();
+          p.catch(function () {}).then(function () { applyDecodedUrl(url, stageName, null); });
+        };
+        if (loader.complete && loader.naturalWidth > 0) {
+          onReady();
+        } else {
+          loader.onload = onReady;
+          loader.onerror = function () {
+            if (stageName === 'full' && img._progToken === token) img.setAttribute('data-img-stage', 'full');
+          };
+        }
+      }
+
+      if (medSrc && medSrc !== fullSrc) {
+        loadStage(medSrc, 'med', 'high');
+        loadStage(fullSrc, 'full', 'low');
+      } else {
+        loadStage(fullSrc, 'full', img.getAttribute('fetchpriority') === 'high' ? 'high' : 'auto');
+      }
+    };
+
+    window.__hydrateProgressive = function (root) {
+      var scope = root || document;
+      var imgs = scope.querySelectorAll('.progressive-img[data-full-src]');
+      for (var i = 0; i < imgs.length; i++) {
+        if (!imgs[i]._progHydrated) {
+          window.__upgradeProgressiveImg(imgs[i]);
+        }
+      }
+    };
+  </script>
 </head>
 
 <body>
@@ -54,7 +171,12 @@
           xmlns="http://www.w3.org/2000/svg">
           <path d="M0 130C280 205 560 75 860 155C1120 225 1290 120 1440 150V220H0V130Z" fill="currentColor" />
         </svg>
-        <img src="./assets/hero/bitmesra-cutout.webp" alt="BIT Mesra Campus" class="hero-building-img" decoding="async">
+        <img src="data:image/webp;base64,UklGRqYCAABXRUJQVlA4WAoAAAAQAAAAPwAAHQAAQUxQSAMBAAABBjm2tq1B9P9JcNfS3aGkpbMFsAA6d5c1uFtF6e4VlbtD77SW5IOZJEjOVPr+ETEB+GLJ3UcGs7WTD7Oz5BbbNJwaKHO7cMbvCEhjsk0klt3xqL2qI/Uc9lDQSiogcMxs0/8qCJp6pjBukyH6iS5/VY6i3+jKWfkybsJ/lhVjhmajMwbFVLIuA4AAAMYlzjj7aGrODKmATtd5ueyrXZkxB2Qlo7igsLypruaUrPZ1DqJ/AL0JQSHBIjQM4YiIjE2PiBRiYn5xYfVifW1jGzsHxyc4uyRzVTd51chUPD3jBa9CCFXTSQNAn/lqrJFVYQrrOgFQf9aEgEWdvlK3TjoA+u0XAFZQOCB8AQAAcAgAnQEqQAAeAD8JbK9QK6WkIrAUDflwIQlAGS2sBsQPqavImqxG1F3PxUJcKs+G8Jnlc1fkXilvC4vv2X/FQ4PtaGDVnTD3ULGdAAD++Qr1MKt3N0bd9htwpeIwvp72cpiqtcNbPwjFsVJkpl/XZA+AAAUlCy7vBLntP+FdGitsBuWgKSyZQR9wel1dlgEvtpAPfFYE4zfq2hG7bs/wbe9GXvPAxc09it1/25LGw1gMy3MZF0enOLeIcMd+9TT26zvyfW4am4Byl7Qfmh5epWDqPgEaxzl28REKmw7kxvPUYaxDlUIgf53B+FQeSc3YJhgOlvYHXz3Uf0LXI3NpmfNeITVH9qvck2mYb+VS6gJMYlcLF72luG8M55hLe2pRMt8WJa2ft2aji5vRRbXbGODwIisaZMwkhshCq0H1JupY7V1fHTJtDLLpc/MgyU9Zpsn7bbRTp+n5F0295hLcrTi0wGxepmGygOeTkZV0mKaOyLa2+wVF7/y96AA="
+          data-med-src="./assets/hero/bitmesra-cutout-med.webp"
+          data-full-src="./assets/hero/bitmesra-cutout.webp"
+          data-img-stage="lqip"
+          width="1100" height="517"
+          alt="BIT Mesra Campus" class="hero-building-img progressive-img" decoding="async">
       </div>
 
       <!-- Main Hero Content Grid -->
@@ -92,7 +214,12 @@
             </svg>
 
             <!-- Main Portrait Cutout -->
-            <img src="./assets/hero/anubhav-cutout.webp" alt="Anubhav" class="hero-portrait-cutout" fetchpriority="high">
+            <img src="data:image/webp;base64,UklGRgwFAABXRUJQVlA4WAoAAAAQAAAANQAAPQAAQUxQSH0CAAABoC3JtmnbagPHtu1zbfvNtu17P8DGk23btm3btj167+1iYs9+fiAiJgAtIwavvcN5Dzz1yy8/PbvHPET4jJjwKBt+sjCiixjGfURRUSVphR8NiMFBSOFO/s2GhdsiO0g4kH+zqer7o0PsLGLiH2qNKLwrdpexPQtbFm6E1N0B1s6u9XAuWynfTgidbW/S7p1+obud2Up4AxK6Tvkak1ZP59AdVqG2MH7cF6ErxF7PUtv8OtZBxuksLezLwS4OtxaF1yCh84S1qI3ErhqTQnchjPyO2qRwT2Q4TNhTShMrC4XoARln8u+6wpuR4DLGMV9Qa4R3IQcXiFj6fbUqCk9ELx/ohRNYaqjcCjkFBzn1+ZRaZ2I7AEgxdBMjcCyFDc1471b9AeQUeixkYNmLqGxu5PunLB8BxBR6ImRg6uWksq0IyVdO33AsgBTahAQMO/B7mrAHtZDkj3fuMATIzRIw+chPSWFPaxGSHx86HKFBBEYd8wMpxi5NhPxgzxBqAuJ+n5PF2LkVcknEihiWfY4sRpd/61bIFQl38i+j08IzkSpiuFeFXpWfD0CowEP0Y/xxeEXE9N9pbqiyAhKAjI0p9Ft4OnLFdiyOlB/0RvjfKa6oXB0JCHiO4qnwBGREjPuV5kn5RgrIWJ9K16aLIGbsyeKr8ADkjKP9XY+UcCvFl/LL/kCfD6i+qFwDmG30XngYsAjdC28HNqZ4U74ecRiLN+PnQ3H2gvDbdDxG8UZylSGf09wpd1m00L/w+M2oC8L1J1P8GT96gOqlWB3528tejC//0sR+pFPh/W/R6v4SP3eexVKlfP1hqg/l88v9ZXV3HUDxYfxu1NvUCuHFAFZQOCBoAgAAkA0AnQEqNgA+AD8BbK5SKyUkIqgYDqlgIAllANOBM+ULIu/JeeFwJ4GDxEI0vQM0A6hPNAewshlgr1NQZT2aU5muJTIv65cGwUexf1332GnZGgdsrTVFW1YScWDWeO73Zr+bE5F2eFbCBZjUa0ESagBNA+sQAP75D7PM6l5WYmqPE35jz2jvNgx2TiKLXlVvFQIyfF/iOTbPHTbwycewQHa4E+LDOnv58UsEQSs5r0Vki9MtjnRz9utdI1yAnFgDuZ5H8/Z3+FIoxit2TlzheGee+H1Ob6S9DmbTiGM7XknqNTCtPHn5PdbeP96zr2pZ7JLiG/d034uPLTGTIUoBRyDcR1aLHTqTMkGWRomclL4gROz6djXy/S17HEeYmZIH5AM+jfE9JylSq9ZJaesMuohy3sQ7+utU7JwF6eSXrR+s6/EOkegl0jBWXCbWHXDKWjMcxO4ZuUlnQCXLtzP4oXD8PSkdMhcu4SgAAmtzGUvArPUngx+SFAlcpg98EKpKvXPWL4017E11jtlm/+9GYSVtBFjLS8sYx/G5EHjsVYStcM3nfWu20kPpC6+Abt2mx3eKzK2bdEFcFcfMVrI6bdUf8ZWJbPMLzr9wQRquf2NW+cRAixhgPIiOr5YptCnduyd52y3/8anTr1BjanWvIFfOLmnoZrN2wJU52ADBwpOiKFJemqoMGsrsrFlZAH0L6eA1Y2sYU68wB7UZlxEYc1P6xJ9lqILT6mpYgrmc8HMOeQFBM1/3lN3PVrw7tdiVNXUlJFyNC/wFlrUtjQkRJp+/IVHq/9bagKKXSfUkudqv/WnTNsQAAA=="
+              data-med-src="./assets/hero/anubhav-cutout-med.webp"
+              data-full-src="./assets/hero/anubhav-cutout.webp"
+              data-img-stage="lqip"
+              width="787" height="900"
+              alt="Anubhav" class="hero-portrait-cutout progressive-img" fetchpriority="high" decoding="async">
 
             <!-- Handwritten Callout: Ideas / Markets / People / Impact -->
             <div class="annotation-container" aria-hidden="true">
@@ -131,6 +258,9 @@
       </div>
 
     </section>
+    <script>
+      if (window.__hydrateProgressive) window.__hydrateProgressive(document.getElementById('hero'));
+    </script>
 
     <!-- ==================== SECTION 1: STICKY NAVIGATION BAR ==================== -->
     <header class="navbar-wrapper" id="stickyNavbar">
@@ -138,7 +268,11 @@
       <div class="nav-container">
         <!-- Brand logo: Randomly selects Option 1 (Calligraphy Signature 30%) or Option 2 (Hollow Text 70%) on load -->
         <a href="#hero" class="nav-brand" data-brand-mode="hollow" aria-label="Anubhav - Home">
-          <img src="./assets/wireframe/navbar.png" alt="Anubhav" class="brand-signature-img" id="brandSignature">
+          <img src="data:image/webp;base64,UklGRhADAABXRUJQVlA4WAoAAAAQAAAALwAAEwAAQUxQSNwBAAABkGzbtrFH65wbJ7/yMynbtm3btm3btm0bLdu2q1cv4Nbv/wkiYgKIpBDbIoQrURLwSWhKdBX3lqIiQRTAnhoZET/Fe3cbcSISAKtKrwpZrUgEAEXJ3vlLJkENg6rItjagBBQJxeLxJKHky757E3afz2lNwDB+MRtXEicggBCipWBuX9ZihcldqsDfgTUr5ralJTsclLxCi1cYQ1BfjuQAaixgzVNp5J4Zbc4/9RA4SY6WlNcNnfGkoomI1irvcCmgUHfyyvkjmrSaMINn0yxb7TurzS5Rv3XrY9PnHa/1ja5DZ5a+nYu6BQmolD+yqq4LcuZg/pAf5ZpebHkj5/W8L8qdLHTvZ+MZ+4bMH72Lp9XyZ0H9lEp7ygFxVQtgrC9/5TtT+nDNtb22Tetauv6jy7aX3W/kfFrU+aCeBcVf4joAFG2TDTHU/D+yDQ/Kf2h6o8P8Gg1XNmh0cOiL/O/qljtmRQmoptOgpr3m9nOgYBixF/LEZyHdXb5LqaqeKYN8JannczgRAgtpg+f1zwsCYGjQyJPgLNRz9rKRdQo5Lfl7EziRcFUIqKTlbTp6zqBKaQQsN6R6FqcrS2ZIYuKMEFwJqkYExVKhVoUCDiGaomrilMBK7KuqSEyFDVZQOCAOAQAAkAYAnQEqMAAUAD8BcLBSKyYkIrAVWAFgIAlkAL7DLBh4mYyCPu/XDJAVu3w/9mCA/Z/Bn7RIvPiYpsVyAAD+0xmHFNSWZfmFX0unXJZmkC6YH1BY4x4zjx0QMZTXfwLLS8axMSjV6ZDynEmoqzglHY418HIBAt1pdnsop23t3BGyRa6yM0uy86BRAwhPgA4WCCGes3M042584h8ZZ/a84Ca3oEZ+A1S35P54A1UrSJmKZc7dJGTnUcZ7rwVYzjDrhmkAp3OGzqQy/TrD/RIGw1iF1rcuO6eBVW+pSPD2dD2UV53lWIrJODtQDLZOfS2blXfwKs4DPz7f/+XMMIamfRv6drGunEGPn+YUcAAA"
+            data-full-src="./assets/wireframe/navbar.webp"
+            data-img-stage="lqip"
+            width="420" height="174"
+            alt="Anubhav" class="brand-signature-img progressive-img" id="brandSignature">
           <span class="brand-avatar" id="brandAvatar">Anubhav</span>
         </a>
         <script>
@@ -520,7 +654,9 @@
             <!-- Card 1: BIT Mesra -->
             <div class="edu-card scroll-reveal reveal-scale delay-100">
               <div class="edu-logo-wrapper">
-                <img src="./assets/education/bit.png" alt="BIT Mesra Logo" class="edu-logo">
+                <img src="data:image/webp;base64,UklGRroDAABXRUJQVlA4WAoAAAAQAAAAIwAAIgAAQUxQSJYBAAABoGvbtmnb6muNa9u2bTu2fTOboW0jY2bfG9q2beu9qb36w8aafxARE4DUAiBXo8Gzli6Z1r9eNiAQZBwECLptfaCY9K9bq1oDEmQgQI9zJBNGa61NRPJERyBMS1BqN2mUccmtUZbclA+ShqDNc2rtMtSG12tAUgi6/aZyMf7NN/UgSUI0/RVpF6vi6woIAYRhkafULmbFM9klAATbqFzsirMhELSjcfFb+6daEIY4Tu3BKW6BoIHzaxPfSgCzqbw4zZEITlH7UdEulPpI68fwdraWNuH8Wn4u053Wk0uoBv1pvNkWvWi9mabtEs6z5ffKFb/R+jF8lCvLVRo/mgeANVR+FKcAHWm9WKerI8h6I9I+FA8hFAykFxO1hSCUk9TxKe5ACISo+9uZuHT0ukQQAhAMorHxGGc6QPB/wSQ6HYeKXF8IkgtGWSqbiVX83h1ZkFrQ4R6pjE1ljSLP1UUWpCvIv+ALGRltjDHaROTrKdkgSF+AsrMu/s2Uv06OLQyEyDQQIGg4asOB06f2rh5RE0CWACkBVlA4IP4BAACwCgCdASokACMAPvVip06qpaOiLi5hUB6JbAC7M15Qw7jpndoG8qPukxOs2TMdZw7pZeQdbB9mdN6MaWaBFnUs4kY3tpnB9nkbHt8ntDcTyIQlc8x1b4OUnqUid6pAAP5S2LzVSBUktVMk2UaRL5gVjnFpGD6bRkUP80+QJyfIbToudJCbzy864gs+XkGqDwioptZtPTpe7Otzm0CLtgLfjVZCcQelcbS85PMGVHu+b98lzpPUxp63ZjxxV8TmHdWn3Kwwy1ljGoUKBcrnBxUrET+Xl44eqCX4J9gJimzXwoyVhVyHZfmsJRQy3v3IPyTTJh4THAbAwJ9WqnGZvSUgM9qgex48/5O/x/x/Ee1xXcm/K/4IrdO77Q+ENECvQLEvYKt+vWaMWaBV1W/ocwwx0RLIAf0VsdEiNauGD87BYr41/IftwsF1dcMlqdX1eOdoAUJPya1CZaU1RhHThSV97fe5JPw35IwB5DuAdXn6tCx994e9DrrtppNzlohoOzZOsDxP8+l1K+AvnwzuT6doG0YI8gBwzvHKeloB5y5WjrE8dVg5YkOCcfv4+UXF6q7w6WaEk/R4gD/HfnURdjF0lYlhO/Vm77yHomIevFZPBN/YNn4c9bm8b5/v+d+XVpTu+6LKrngze+Q8G+VEB/YtECgBsXcX8daZXXWQAAA="
+                  data-full-src="./assets/education/bit.webp" data-img-stage="lqip"
+                  width="275" height="270" alt="BIT Mesra Logo" class="edu-logo progressive-img">
               </div>
               <div class="edu-content">
                 <h3 class="edu-institution">BIT Mesra</h3>
@@ -538,7 +674,9 @@
             <!-- Card 2: Jawahar Vidya Mandir -->
             <div class="edu-card scroll-reveal reveal-scale delay-200">
               <div class="edu-logo-wrapper">
-                <img src="./assets/education/JVM.png" alt="Jawahar Vidya Mandir Logo" class="edu-logo">
+                <img src="data:image/webp;base64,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"
+                  data-full-src="./assets/education/JVM.webp" data-img-stage="lqip"
+                  width="280" height="332" alt="Jawahar Vidya Mandir Logo" class="edu-logo progressive-img">
               </div>
               <div class="edu-content">
                 <h3 class="edu-institution">Jawahar Vidya Mandir</h3>
@@ -556,7 +694,9 @@
             <!-- Card 3: Kairali School -->
             <div class="edu-card scroll-reveal reveal-scale delay-300">
               <div class="edu-logo-wrapper">
-                <img src="./assets/education/kairali.png" alt="Kairali School Logo" class="edu-logo">
+                <img src="data:image/webp;base64,UklGRtoDAABXRUJQVlA4WAoAAAAQAAAAIwAAJAAAQUxQSG8BAAABkFvbkiJJPzJ6yIAZG8gBHhtAIh9gUScrSGJm3tUY5d0xYZkpKyL+YHVlWxARE4AdVYCh5UvvvlXVt7cXlwcBUbSrwMzt36z569YMoPUkYfIxSfcIMsKc5KMJJKmRgINBs2DNMGMcAGQHQe9lurFtc17qhWwjqecBM5uMzHvdSba0cI6ZDWeeRQuAYi8zG8/cA4XKcLZoLuz/kKjiLo0FjbehGKOxqHMUOBVVmSpOYOALo0zwc/8inYWd88fCSlkceU0v5Xz1gVEq+P4/O/BfdIL/74R/Hxilgu/f0Es5Xx0PK2VxdIleyrkw8IVRJvi5H6eiKlPFSWCcVsY4BsU9WgnjHajKSLZoLuz/sCgU+5mby9wLBdDCBeamMs+hBQCSeh8yN5P5oCfJFiT0XaVbe+a83AfB9gk4TJpFnTBjHAQSdhbB9FOS7rEl3Ek+mUIS1FZg7u4f1vx9ZxZQtKsAhnddWfvh9mPtyuowAMWOAFZQOCBEAgAAcAwAnQEqJAAlAD79aKVOqyYjIi4syWAfiWwAnTMORZhYPMBy9u1zwGmqwJjgPwlrFZcbAvipxsf08JH9yCiT3e8fYplugzhHkgnkyvOCoGNuR2ZelLDaPsqxvIeNJosHI9FYj0Yj4tsFNToAAOaaezRJQTH2e9BWV2srRPfMWp6DjUTFsywLylcJfbXQWrdBb4FNhZ3M016164dDdhjMhFcUH4mywSz5QvIDGqE4rg+ncCs5UEXIyHTKK6sior/VczmMs3FfMJFoBW3Pby6o2hEO+e8OPHUSxOjb3b+Znm06as9dANc3ka3/dHEkrzEuFMtEX8lLZR6qDyeqxjMWpjj6kcv8Vmb4rPmKwPUDTgAqH11h2jT4l452b1d2TtPF7wDFs/tfD31S9TXGZQTMs9uHH764N3wK/Kg3JKo47WPgRhTrmsfVaxu4at0VPnH3G6uj/9aIeciglpjYhfUlN4ApEe//wVS7TxSleIeKx2V2H9Koz5kAQE2BQ00OvYbSJkUDLdi+1qRxuqBEHv19Ctb9w5XZgQXD7WbWUTV8VC1UOHK3aOfGh0RwQj//YBiB2cOrWG5osufOL39lKFw+h91jq8Pv4/T458ZyU4rK21whWNX/tz6sbiAYxvIb3sSt/CApjAD+xekj9KT8L1wm6s53yAih9DDk0DxPk967uOSyc0uNIcmnzpmxUc21Ko/V+wgazU/aDCrBb/vkDPar2IIfiAfDvvJy5ou2T/DHtfLbRB1Yq6RgBzgBODf+5ZVJKCgAAA=="
+                  data-full-src="./assets/education/kairali.webp" data-img-stage="lqip"
+                  width="280" height="286" alt="Kairali School Logo" class="edu-logo progressive-img">
               </div>
               <div class="edu-content">
                 <h3 class="edu-institution">Kairali School</h3>
@@ -629,7 +769,11 @@
                       </ul>
 
                       <div class="timeline-card-action">
-                        <button class="btn-certificate" data-certificate="./assets/events/blackout.jpeg"
+                        <button class="btn-certificate"
+                          data-certificate="./assets/events/blackout.webp"
+                          data-certificate-med="./assets/events/blackout-med.webp"
+                          data-certificate-lqip="data:image/webp;base64,UklGRjgBAABXRUJQVlA4ICwBAACwBwCdASowACIAPwlyrlArpyQisdmYAXAhCWMAx/X/4CgYPtet69tV/dFEjeLk71g7gj5nIkvj/P3VFNgM60UI2yy1IunwAN/Fi0z5kid0l5SPzRBR2vtUUyXFhm7TZzO/YJQKSn9Lc9qAa8oROlJ8XdfCiRB5rrBgEuadVl8o4AUZR9e7oV2y3Y76/wI1zTxPRMliVAl+r8Gq9HlUPyrYz5RmB56PfnSMuky7xjjRqrYuCcN2/izGQvASPeA9xra/iuBepzvX/dE4RYpCYSsepDFd7S071o82EJAqzllUHKr/rdyz50u9cYxtTz+ABUdZuVit7mbeY/MNF1ymq2LmdcTHBeDLNkhfJXjAqxb6MdJ50lpL1SDX8i0dPtV9ugVCUshcbSpNNWjgAAA="
+                          data-certificate-ar="1.39"
                           data-title="Food Fest'26 Blackout Certificate"
                           aria-label="View Certificate for Food Fest'26 Blackout">
                           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -676,7 +820,11 @@
                       </ul>
 
                       <div class="timeline-card-action">
-                        <button class="btn-certificate" data-certificate="./assets/events/btrix.jpeg"
+                        <button class="btn-certificate"
+                          data-certificate="./assets/events/btrix.webp"
+                          data-certificate-med="./assets/events/btrix-med.webp"
+                          data-certificate-lqip="data:image/webp;base64,UklGRjABAABXRUJQVlA4ICQBAABQCACdASowACIAPwl2s1IrpySiqrqqqXAhCWcA0fgPA7fjchnYoJjMoUxT1o/cBfoW2Sh+4bPjHEimwgouMfJQZTmMBBe0wp+YsXgA/BLoGK5SxSZLNwZ11oz5zo4aXxUIoILwxwggKX1+os6CtLMHgpjU3DrPi3mATSLQFlv+SFwIEQFkLKhY+Qt3Y/JFnLmuuSXIh1AciX28LShI2xhxKorj1CF7vBaT1Bk/gCIYi8vLicq+ghi4s1lxP2FFeSCkvPIbFa+ZQJfTCx0un83PstCf3iBxSFlBI5985U9BUZULUfVrVEZmP3KH50DYXaON7YNQeRFexEzTqJm7y7KKFviDl8izsVqaWQXalwG6ULLYLdiatsOaMDQCsZZrwHtB8sAA"
+                          data-certificate-ar="1.43"
                           data-title="BTRIX'26 Certificate" aria-label="View Certificate for BTRIX'26">
                           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -719,7 +867,11 @@
                       </ul>
 
                       <div class="timeline-card-action">
-                        <button class="btn-certificate" data-certificate="./assets/events/internico.jpg"
+                        <button class="btn-certificate"
+                          data-certificate="./assets/events/internico.webp"
+                          data-certificate-med="./assets/events/internico-med.webp"
+                          data-certificate-lqip="data:image/webp;base64,UklGRoACAABXRUJQVlA4IHQCAADQDQCdASowAEQAPwlwrlMrpaOirNgKqXAhCWInAWZskxmMlkkIG3ASnSv55FTee+FQX10KRXV88wWxBhCPq7y1nB4y7rXR210M7eKhqp4K9ts9V0K+ki5Eff8GJVqS8RPyCY5Bes7/uE7+BI0qOYqtHZZEkCBSAAD5YmGvj3pYXYt1Jct+ZaCY4mO7pYB7JQPDKqRl5Dtblrn0EF4srubrRO/VWu73IkGRgZNDa2/DAsnAwB2IYDFSLbLolBtznjiy8V2xudNbTe7248IEt4Sg0dv8ktQOi7nXkgAvFUG01FsXzVQHr6pD9BYrGIedWXzKARpwHF2PDjLDL7PWvivHO/D+xmf8020Q6eank/rvw+xGMf56OgJ9HSUg6YQRdBvBwOebv9N9nLNF/W7cDiRLenXrcSJY5jVeI9tre2pXyb31A24JKB7T5TLS6ZiJ/k5qcH3gCivnzAXz6/JzKUjClf5TZCyIqp5Z0TSHQWWORRRJ87b/BiGHgGJIIzBJZ988xR/jpwBLqvTflP8JsUePGcUAnMQYIeuMczyPxO3GOg6VgcAOagaPBXacLQuvmVLD5Vg53e6IPla7MwPy+VnFewt+WkbeSqMLNupzw2i4PolUUpEGOdknoVAcehCO+45JgJkCopj1+IALu6wHFxdxLyBo5oQLV4a1insqeWc7fT+6VUUwMNelFE5aYSxIK2TwmXUj5Fg8vwO9Aj5G4xQQ79Lsc5fLjKIjF3bCVlbo0h2UAgNvOeRf+Y7RkDGy9IS30/94Hl7KhOaRl36+QJ1QGUZWaAqB/p9SfzRrX3TKyuCsfO6m/7lineKKi0BrGZeLEAAA"
+                          data-certificate-ar="0.71"
                           data-title="Internico'26 Certificate" aria-label="View Certificate for Internico'26">
                           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -766,7 +918,9 @@
               <div class="club-card scroll-reveal reveal-right delay-100">
                 <div class="club-card-header">
                   <div class="club-logo-box">
-                    <img src="./assets/clubs/sime.jpg" alt="SIME Logo" class="club-logo-img">
+                    <img src="data:image/webp;base64,UklGRiQBAABXRUJQVlA4IBgBAADwBgCdASogACAAPv1mq08rJSQiN/VYAWAfiWwAtufCfRaimV4Hu679/X9Lc9hi23bXVQ5CsFpU71e1sp4rKIYAAP79u4s5iGmH/3QW86WpZLcy9OXPXSjvJJA+mIlPI7VZ/0CuIwsktMFt86SS0Zfx6//4/48MKC4MqO3K6Z8btT2i13Xzw4eRQifhEG6lTHqUC4uhFQAl8VlJt5Ty6UdFZ/MoeVBREV/S80DFskrBv2YYsPQhtPlWF0WaIvqKJNLLR80AIla3yLoTRpnAnbw/djtYqzTGD9lLL3dfMu11mhuzYgXq3qczPnsbfJz4dDA3xOUbV87d2B8t1i7EACgdpe5x4Tee88aYe5R1Ed4uuFFI5BHNUGAA"
+                      data-full-src="./assets/clubs/sime.webp" data-img-stage="lqip"
+                      width="256" height="256" alt="SIME Logo" class="club-logo-img progressive-img">
                   </div>
                   <div class="club-info">
                     <div class="club-badge-row">
@@ -1065,7 +1219,7 @@
         </svg>
       </button>
       <div class="certificate-image-wrapper">
-        <img src="" alt="Certificate Preview" class="certificate-img" id="certificateImg">
+        <img src="" alt="Certificate Preview" class="certificate-img progressive-img" id="certificateImg">
       </div>
     </div>
   </div>
