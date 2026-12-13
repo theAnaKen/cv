@@ -573,6 +573,92 @@ document.addEventListener('DOMContentLoaded', () => {
     return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 100) / 100));
   }
 
+  function getSafePdfUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return null;
+    try {
+      const parsed = new URL(rawUrl, location.href);
+      if (['http:', 'https:', 'mailto:', 'tel:'].includes(parsed.protocol)) {
+        return parsed.href;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  async function navigatePdfDestination(dest) {
+    if (!pdfDocCache || !pdfCanvasContainer || !pdfModalBody) return;
+    try {
+      const resolved = typeof dest === 'string'
+        ? await pdfDocCache.getDestination(dest)
+        : dest;
+      if (!Array.isArray(resolved) || !resolved[0]) return;
+      const pageIndex = typeof resolved[0] === 'number'
+        ? resolved[0]
+        : await pdfDocCache.getPageIndex(resolved[0]);
+      const targetWrapper = pdfCanvasContainer.querySelectorAll('.pdf-page-wrapper')[pageIndex];
+      if (targetWrapper) {
+        targetWrapper.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    } catch {
+      // Ignore unresolvable internal destination
+    }
+  }
+
+  function createPdfLinkLayer(annotations, baseViewport) {
+    const linkLayer = document.createElement('div');
+    linkLayer.className = 'pdf-link-layer';
+
+    if (!Array.isArray(annotations) || baseViewport.width <= 0 || baseViewport.height <= 0) {
+      return linkLayer;
+    }
+
+    annotations.forEach((ann) => {
+      if (ann.subtype !== 'Link' || !Array.isArray(ann.rect) || ann.rect.length < 4) return;
+
+      const safeUrl = getSafePdfUrl(ann.url || ann.unsafeUrl);
+      const hasDest = Boolean(ann.dest);
+      if (!safeUrl && !hasDest) return;
+
+      const [x1, y1, x2, y2] = baseViewport.convertToViewportRectangle(ann.rect);
+      const left = Math.min(x1, x2);
+      const top = Math.min(y1, y2);
+      const width = Math.abs(x2 - x1);
+      const height = Math.abs(y2 - y1);
+      if (width <= 0 || height <= 0) return;
+
+      const link = document.createElement('a');
+      link.className = 'pdf-link-annotation';
+      link.draggable = false;
+      link.style.left = `${(left / baseViewport.width) * 100}%`;
+      link.style.top = `${(top / baseViewport.height) * 100}%`;
+      link.style.width = `${(width / baseViewport.width) * 100}%`;
+      link.style.height = `${(height / baseViewport.height) * 100}%`;
+
+      if (safeUrl) {
+        link.href = safeUrl;
+        const isWebUrl = safeUrl.startsWith('http://') || safeUrl.startsWith('https://');
+        if (isWebUrl) {
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+        }
+        link.setAttribute('aria-label', safeUrl);
+        link.title = safeUrl;
+      } else {
+        link.href = '#';
+        link.setAttribute('aria-label', 'Jump to section in PDF');
+        link.addEventListener('click', (e) => {
+          e.preventDefault();
+          navigatePdfDestination(ann.dest);
+        });
+      }
+
+      linkLayer.appendChild(link);
+    });
+
+    return linkLayer;
+  }
+
   function syncPdfBaseWidth() {
     if (pdfModalBody && pdfModalBody.clientWidth !== pdfLastContainerW) {
       const bodyStyle = getComputedStyle(pdfModalBody);
@@ -686,16 +772,25 @@ document.addEventListener('DOMContentLoaded', () => {
         const renderScale = Math.max(1, Math.min(rawScale, maxSafeScale));
         const viewport = page.getViewport({ scale: renderScale });
 
+        const pageWrapper = document.createElement('div');
+        pageWrapper.className = 'pdf-page-wrapper';
+        pageWrapper.style.width = `${displayW}px`;
+
         const canvas = document.createElement('canvas');
         canvas.className = 'pdf-page-canvas';
         canvas.width = Math.floor(viewport.width);
         canvas.height = Math.floor(viewport.height);
-        canvas.style.width = `${displayW}px`;
-        frag.appendChild(canvas);
+        pageWrapper.appendChild(canvas);
 
         const ctx = canvas.getContext('2d', { alpha: false });
-        await page.render({ canvasContext: ctx, viewport }).promise;
+        const [, annotations] = await Promise.all([
+          page.render({ canvasContext: ctx, viewport }).promise,
+          page.getAnnotations().catch(() => [])
+        ]);
         if (token !== pdfRenderToken) return;
+
+        pageWrapper.appendChild(createPdfLinkLayer(annotations, baseViewport));
+        frag.appendChild(pageWrapper);
       }
 
       pdfUsingFallback = false;
@@ -757,6 +852,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // Mouse click-and-drag panning and two-finger touch pinch-to-zoom inside PDF preview
   if (pdfModalBody) {
     let isPanning = false;
+    let panStartedOnLink = false;
+    let panMoved = false;
+    let suppressNextLinkClick = false;
     let panStartX = 0;
     let panStartY = 0;
     let panStartScrollLeft = 0;
@@ -766,18 +864,32 @@ document.addEventListener('DOMContentLoaded', () => {
       if (e.pointerType !== 'mouse' || e.button !== 0) return;
       if (!pdfModalBody.classList.contains('is-pannable')) return;
       isPanning = true;
+      panStartedOnLink = Boolean(e.target.closest('.pdf-link-annotation'));
+      panMoved = false;
+      suppressNextLinkClick = false;
       panStartX = e.clientX;
       panStartY = e.clientY;
       panStartScrollLeft = pdfModalBody.scrollLeft;
       panStartScrollTop = pdfModalBody.scrollTop;
-      pdfModalBody.classList.add('is-grabbing');
-      e.preventDefault();
+      if (!panStartedOnLink) {
+        pdfModalBody.classList.add('is-grabbing');
+        e.preventDefault();
+      }
     });
 
     window.addEventListener('pointermove', (e) => {
       if (!isPanning) return;
       const dx = e.clientX - panStartX;
       const dy = e.clientY - panStartY;
+      if (!panMoved) {
+        if (Math.hypot(dx, dy) >= 4) {
+          panMoved = true;
+          suppressNextLinkClick = true;
+          pdfModalBody.classList.add('is-grabbing');
+        } else if (panStartedOnLink) {
+          return;
+        }
+      }
       pdfModalBody.scrollLeft = panStartScrollLeft - dx;
       pdfModalBody.scrollTop = panStartScrollTop - dy;
     });
@@ -786,7 +898,18 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!isPanning) return;
       isPanning = false;
       pdfModalBody.classList.remove('is-grabbing');
+      if (panMoved) {
+        setTimeout(() => { suppressNextLinkClick = false; }, 0);
+      }
     };
+
+    pdfModalBody.addEventListener('click', (e) => {
+      if (suppressNextLinkClick && e.target.closest('.pdf-link-annotation')) {
+        e.preventDefault();
+        e.stopPropagation();
+        suppressNextLinkClick = false;
+      }
+    }, true);
 
     window.addEventListener('pointerup', stopPanning);
     window.addEventListener('pointercancel', stopPanning);
@@ -865,8 +988,8 @@ document.addEventListener('DOMContentLoaded', () => {
       updateZoomUI();
 
       const targetW = Math.round(syncPdfBaseWidth() * pdfZoom);
-      pdfCanvasContainer.querySelectorAll('.pdf-page-canvas').forEach((canvas) => {
-        canvas.style.width = `${targetW}px`;
+      pdfCanvasContainer.querySelectorAll('.pdf-page-wrapper').forEach((wrapper) => {
+        wrapper.style.width = `${targetW}px`;
       });
 
       const newCanvasRect = firstCanvas.getBoundingClientRect();

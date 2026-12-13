@@ -3315,16 +3315,48 @@ a.credential-item:hover {
   gap: 1rem;
 }
 
+.pdf-page-wrapper {
+  position: relative;
+  width: 100%;
+  margin: 0 auto;
+  border-radius: 6px;
+  background: #FFFFFF;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
+  overflow: hidden;
+}
+
 .pdf-page-canvas {
   display: block;
   width: 100%;
   max-width: none;
   height: auto;
-  margin: 0 auto;
-  border-radius: 6px;
-  background: #FFFFFF;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
   -webkit-user-drag: none;
+}
+
+.pdf-link-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pdf-link-annotation {
+  position: absolute;
+  display: block;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 3px;
+  text-decoration: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.pdf-link-annotation:hover,
+.pdf-link-annotation:focus-visible {
+  background-color: rgba(59, 130, 246, 0.14);
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.45);
+  outline: none;
 }
 
 .pdf-fallback-frame {
