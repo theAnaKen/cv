@@ -538,6 +538,277 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  // --------------------------------------------------------------------------
+  // 6B. CV PDF Preview Lightbox Modal
+  // --------------------------------------------------------------------------
+  const pdfBtn = document.getElementById('pdfDownloadBtn');
+  const pdfModal = document.getElementById('pdfModal');
+  const pdfBackdrop = document.getElementById('pdfBackdrop');
+  const pdfCloseBtn = document.getElementById('pdfCloseBtn');
+  const pdfModalBody = document.getElementById('pdfModalBody');
+  const pdfCanvasContainer = document.getElementById('pdfCanvasContainer');
+  const pdfLoadingState = document.getElementById('pdfLoadingState');
+  const pdfFallbackFrame = document.getElementById('pdfFallbackFrame');
+  const pdfZoomControls = document.getElementById('pdfZoomControls');
+  const pdfZoomOutBtn = document.getElementById('pdfZoomOutBtn');
+  const pdfZoomInBtn = document.getElementById('pdfZoomInBtn');
+  const pdfZoomResetBtn = document.getElementById('pdfZoomResetBtn');
+  const PDF_URL = './assets/pdf.pdf';
+  const PDFJS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const MIN_ZOOM = 0.5;
+  const MAX_ZOOM = 2.5;
+  const ZOOM_STEP = 0.25;
+  let pdfDocCache = null;
+  let pdfBaseWidth = 0;
+  let pdfLastContainerW = 0;
+  let pdfZoom = 1.0;
+  let pdfRenderToken = 0;
+  let pdfUsingFallback = false;
+  let pdfLastFocused = null;
+
+  function updateZoomUI() {
+    if (pdfZoomControls) pdfZoomControls.hidden = pdfUsingFallback;
+    if (pdfZoomResetBtn) pdfZoomResetBtn.textContent = `${Math.round(pdfZoom * 100)}%`;
+    if (pdfZoomOutBtn) pdfZoomOutBtn.disabled = pdfZoom <= MIN_ZOOM + 0.001;
+    if (pdfZoomInBtn) pdfZoomInBtn.disabled = pdfZoom >= MAX_ZOOM - 0.001;
+  }
+
+  function updatePanState() {
+    if (!pdfModalBody) return;
+    if (pdfUsingFallback) {
+      pdfModalBody.classList.remove('is-pannable', 'is-grabbing');
+      return;
+    }
+    const canPan = pdfZoom > 1.001 ||
+      pdfModalBody.scrollWidth > pdfModalBody.clientWidth + 1 ||
+      pdfModalBody.scrollHeight > pdfModalBody.clientHeight + 1;
+    pdfModalBody.classList.toggle('is-pannable', canPan);
+    if (!canPan) pdfModalBody.classList.remove('is-grabbing');
+  }
+
+  function loadPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = PDFJS_CDN;
+      s.async = true;
+      const timer = setTimeout(() => reject(new Error('PDF.js timeout')), 3500);
+      s.onload = () => {
+        clearTimeout(timer);
+        if (window.pdfjsLib) {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+          resolve(window.pdfjsLib);
+        } else {
+          reject(new Error('pdfjsLib missing'));
+        }
+      };
+      s.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error('PDF.js failed to load'));
+      };
+      document.head.appendChild(s);
+    });
+  }
+
+  function showPdfIframeFallback() {
+    pdfUsingFallback = true;
+    updateZoomUI();
+    updatePanState();
+    if (pdfLoadingState) pdfLoadingState.hidden = true;
+    if (pdfCanvasContainer) pdfCanvasContainer.hidden = true;
+    if (pdfFallbackFrame) {
+      if (!pdfFallbackFrame.getAttribute('src')) {
+        pdfFallbackFrame.setAttribute('src', `${PDF_URL}#toolbar=0&navpanes=0&view=FitH`);
+      }
+      pdfFallbackFrame.hidden = false;
+    }
+  }
+
+  async function renderPdfPages(preserveScrollRatio = false) {
+    if (!pdfCanvasContainer) return;
+    if (location.protocol === 'file:') {
+      showPdfIframeFallback();
+      return;
+    }
+
+    const token = ++pdfRenderToken;
+    updateZoomUI();
+
+    let scrollXRatio = 0.5;
+    let scrollYRatio = 0;
+    if (preserveScrollRatio && pdfModalBody) {
+      const maxX = Math.max(1, pdfModalBody.scrollWidth - pdfModalBody.clientWidth);
+      const maxY = Math.max(1, pdfModalBody.scrollHeight - pdfModalBody.clientHeight);
+      scrollXRatio = maxX > 1 ? pdfModalBody.scrollLeft / maxX : 0.5;
+      scrollYRatio = maxY > 1 ? pdfModalBody.scrollTop / maxY : 0;
+    }
+
+    if (!pdfDocCache && pdfLoadingState) {
+      pdfLoadingState.hidden = false;
+    }
+
+    try {
+      if (!pdfDocCache) {
+        const pdfjsLib = await loadPdfJs();
+        pdfDocCache = await pdfjsLib.getDocument(PDF_URL).promise;
+        if (token !== pdfRenderToken) return;
+      }
+
+      if (pdfModalBody && pdfModalBody.clientWidth !== pdfLastContainerW) {
+        const bodyStyle = getComputedStyle(pdfModalBody);
+        const hPad = (parseFloat(bodyStyle.paddingLeft) || 0) + (parseFloat(bodyStyle.paddingRight) || 0);
+        pdfBaseWidth = Math.min(Math.max(240, pdfModalBody.clientWidth - hPad), 780);
+        pdfLastContainerW = pdfModalBody.clientWidth;
+      }
+      const displayW = Math.round((pdfBaseWidth || 740) * pdfZoom);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+
+      const frag = document.createDocumentFragment();
+      for (let pageNum = 1; pageNum <= pdfDocCache.numPages; pageNum++) {
+        const page = await pdfDocCache.getPage(pageNum);
+        if (token !== pdfRenderToken) return;
+
+        const baseViewport = page.getViewport({ scale: 1 });
+        // Cap pixel scale cleanly so huge zoom stays razor-sharp without blowing mobile GPU canvas limits
+        const rawScale = (displayW / baseViewport.width) * dpr;
+        const maxSafeScale = Math.sqrt(12000000 / Math.max(1, baseViewport.width * baseViewport.height));
+        const renderScale = Math.max(1, Math.min(rawScale, maxSafeScale));
+        const viewport = page.getViewport({ scale: renderScale });
+
+        const canvas = document.createElement('canvas');
+        canvas.className = 'pdf-page-canvas';
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        canvas.style.width = `${displayW}px`;
+        frag.appendChild(canvas);
+
+        const ctx = canvas.getContext('2d', { alpha: false });
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        if (token !== pdfRenderToken) return;
+      }
+
+      pdfUsingFallback = false;
+      updateZoomUI();
+      if (pdfLoadingState) pdfLoadingState.hidden = true;
+      if (pdfFallbackFrame) pdfFallbackFrame.hidden = true;
+      pdfCanvasContainer.innerHTML = '';
+      pdfCanvasContainer.appendChild(frag);
+      pdfCanvasContainer.hidden = false;
+
+      if (preserveScrollRatio && pdfModalBody) {
+        const maxX = Math.max(0, pdfModalBody.scrollWidth - pdfModalBody.clientWidth);
+        const maxY = Math.max(0, pdfModalBody.scrollHeight - pdfModalBody.clientHeight);
+        pdfModalBody.scrollLeft = Math.round(maxX * scrollXRatio);
+        pdfModalBody.scrollTop = Math.round(maxY * scrollYRatio);
+      }
+      updatePanState();
+    } catch (err) {
+      if (token === pdfRenderToken) {
+        showPdfIframeFallback();
+      }
+    }
+  }
+
+  function setPdfZoom(nextZoom) {
+    const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(nextZoom * 100) / 100));
+    if (Math.abs(clamped - pdfZoom) < 0.001) return;
+    pdfZoom = clamped;
+    renderPdfPages(true);
+  }
+
+  function openPdfModal() {
+    if (!pdfModal) return;
+    pdfLastFocused = document.activeElement;
+    pdfModal.classList.add('active');
+    pdfModal.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+    updateZoomUI();
+    if (!pdfCanvasContainer || pdfCanvasContainer.childElementCount === 0 || (pdfModalBody && pdfModalBody.clientWidth !== pdfLastContainerW)) {
+      renderPdfPages(false);
+    }
+    if (pdfCloseBtn) pdfCloseBtn.focus();
+  }
+
+  function closePdfModal() {
+    if (!pdfModal) return;
+    pdfModal.classList.remove('active');
+    pdfModal.setAttribute('aria-hidden', 'true');
+    document.body.style.overflow = '';
+    if (pdfModalBody) pdfModalBody.classList.remove('is-grabbing');
+    if (pdfLastFocused) {
+      pdfLastFocused.focus();
+      pdfLastFocused = null;
+    }
+  }
+
+  // Mouse click-and-drag panning inside zoomed / scrollable PDF preview
+  if (pdfModalBody) {
+    let isPanning = false;
+    let panStartX = 0;
+    let panStartY = 0;
+    let panStartScrollLeft = 0;
+    let panStartScrollTop = 0;
+
+    pdfModalBody.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      if (!pdfModalBody.classList.contains('is-pannable')) return;
+      isPanning = true;
+      panStartX = e.clientX;
+      panStartY = e.clientY;
+      panStartScrollLeft = pdfModalBody.scrollLeft;
+      panStartScrollTop = pdfModalBody.scrollTop;
+      pdfModalBody.classList.add('is-grabbing');
+      e.preventDefault();
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isPanning) return;
+      const dx = e.clientX - panStartX;
+      const dy = e.clientY - panStartY;
+      pdfModalBody.scrollLeft = panStartScrollLeft - dx;
+      pdfModalBody.scrollTop = panStartScrollTop - dy;
+    });
+
+    const stopPanning = () => {
+      if (!isPanning) return;
+      isPanning = false;
+      pdfModalBody.classList.remove('is-grabbing');
+    };
+
+    window.addEventListener('pointerup', stopPanning);
+    window.addEventListener('pointercancel', stopPanning);
+    window.addEventListener('blur', stopPanning);
+  }
+
+  if (pdfBtn) {
+    pdfBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      openPdfModal();
+    });
+  }
+  if (pdfCloseBtn) pdfCloseBtn.addEventListener('click', closePdfModal);
+  if (pdfBackdrop) pdfBackdrop.addEventListener('click', closePdfModal);
+  if (pdfZoomOutBtn) pdfZoomOutBtn.addEventListener('click', () => setPdfZoom(pdfZoom - ZOOM_STEP));
+  if (pdfZoomInBtn) pdfZoomInBtn.addEventListener('click', () => setPdfZoom(pdfZoom + ZOOM_STEP));
+  if (pdfZoomResetBtn) pdfZoomResetBtn.addEventListener('click', () => setPdfZoom(1.0));
+
+  document.addEventListener('keydown', (e) => {
+    if (!pdfModal || !pdfModal.classList.contains('active')) return;
+    if (e.key === 'Escape') {
+      closePdfModal();
+    } else if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      setPdfZoom(pdfZoom + ZOOM_STEP);
+    } else if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      setPdfZoom(pdfZoom - ZOOM_STEP);
+    } else if (e.key === '0') {
+      e.preventDefault();
+      setPdfZoom(1.0);
+    }
+  });
+
 
 
   // --------------------------------------------------------------------------

@@ -298,9 +298,9 @@
 
         <!-- Right Side Nav Actions -->
         <div class="nav-actions">
-          <!-- Download CV as PDF Button with PDF Logo -->
-          <a href="./assets/pdf.pdf" download="Anubhav_CV.pdf" target="_blank" rel="noopener noreferrer"
-            class="pdf-download-btn" id="pdfDownloadBtn" aria-label="Download CV as PDF" title="Download CV (PDF)">
+          <!-- Preview / Download CV as PDF Button -->
+          <button type="button" class="pdf-download-btn" id="pdfDownloadBtn" aria-label="Preview CV as PDF"
+            title="Preview & Download CV (PDF)">
             <svg class="pdf-logo-icon" width="22" height="22" viewBox="0 0 28 32" fill="none"
               xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
               <!-- Document body with folded corner -->
@@ -321,7 +321,7 @@
               <path d="M19.5 16.5V23.5M19.5 16.5H23M19.5 20H22" stroke="#FFFFFF" stroke-width="1.8"
                 stroke-linecap="round" stroke-linejoin="round" />
             </svg>
-          </a>
+          </button>
 
           <!-- Light / Dark Theme Toggle Button -->
           <button class="theme-toggle-btn" id="themeToggleBtn" aria-label="Toggle light and dark theme"
@@ -1219,6 +1219,62 @@
       </button>
       <div class="certificate-image-wrapper">
         <img src="" alt="Certificate Preview" class="certificate-img progressive-img" id="certificateImg">
+      </div>
+    </div>
+  </div>
+
+  <!-- CV PDF Preview Lightbox Modal -->
+  <div class="certificate-modal pdf-modal" id="pdfModal" role="dialog" aria-modal="true" aria-hidden="true"
+    aria-labelledby="pdfModalTitle">
+    <div class="certificate-backdrop" id="pdfBackdrop"></div>
+    <div class="certificate-dialog pdf-dialog">
+      <div class="pdf-modal-card">
+        <div class="pdf-modal-header">
+          <div class="pdf-modal-title-group">
+            <span class="pdf-modal-badge" aria-hidden="true">PDF</span>
+            <span class="pdf-modal-title" id="pdfModalTitle">Portfolio Pdf</span>
+          </div>
+          <div class="pdf-modal-actions">
+            <div class="pdf-zoom-controls" id="pdfZoomControls" role="group" aria-label="PDF zoom controls">
+              <button type="button" class="pdf-zoom-btn" id="pdfZoomOutBtn" aria-label="Zoom out" title="Zoom out (-)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                  stroke-linecap="round" aria-hidden="true">
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+              </button>
+              <button type="button" class="pdf-zoom-label" id="pdfZoomResetBtn" aria-label="Reset zoom to 100%"
+                title="Reset zoom (100%)">100%</button>
+              <button type="button" class="pdf-zoom-btn" id="pdfZoomInBtn" aria-label="Zoom in" title="Zoom in (+)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                  stroke-linecap="round" aria-hidden="true">
+                  <line x1="12" y1="5" x2="12" y2="19"></line>
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+              </button>
+            </div>
+            <a href="./assets/pdf.pdf" download="Anubhav_CV.pdf" class="pdf-modal-download-btn" id="pdfModalDownloadBtn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>Download PDF</span>
+            </a>
+            <button type="button" class="pdf-modal-close-btn" id="pdfCloseBtn" aria-label="Close CV preview">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="pdf-modal-body" id="pdfModalBody">
+          <div class="pdf-loading-state" id="pdfLoadingState">Loading CV preview...</div>
+          <div class="pdf-canvas-list" id="pdfCanvasContainer"></div>
+          <iframe class="pdf-fallback-frame" id="pdfFallbackFrame" title="Anubhav CV PDF Preview" hidden></iframe>
+        </div>
       </div>
     </div>
   </div>

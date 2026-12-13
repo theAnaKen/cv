@@ -3102,6 +3102,235 @@ a.credential-item:hover {
   display: block;
 }
 
+/* CV PDF Preview Lightbox Modal */
+.pdf-dialog {
+  max-width: 920px;
+  height: auto;
+  max-height: 90vh;
+}
+
+.pdf-modal-card {
+  width: 100%;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.pdf-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.pdf-modal-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.pdf-modal-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #FFFFFF;
+  background-color: #DC2626;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.pdf-modal-title {
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pdf-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-shrink: 0;
+}
+
+.pdf-zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  padding: 0.18rem;
+  gap: 0.1rem;
+}
+
+.pdf-zoom-btn,
+.pdf-zoom-label {
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: var(--radius-full);
+  transition: background-color 180ms ease, color 180ms ease, opacity 180ms ease;
+}
+
+.pdf-zoom-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.pdf-zoom-label {
+  min-width: 48px;
+  height: 28px;
+  padding: 0 0.35rem;
+  font-family: var(--font-primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-zoom-btn:hover:not(:disabled),
+.pdf-zoom-label:hover {
+  background-color: var(--accent-subtle);
+  color: var(--accent);
+}
+
+.pdf-zoom-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.pdf-modal-download-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.95rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #FFFFFF;
+  background-color: #DC2626;
+  border: 1px solid #DC2626;
+  border-radius: var(--radius-full);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 200ms ease, transform var(--transition-fast), box-shadow 200ms ease;
+}
+
+.pdf-modal-download-btn:hover {
+  background-color: #B91C1C;
+  border-color: #B91C1C;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35);
+}
+
+.pdf-modal-close-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background-color: var(--bg);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease, transform var(--transition-fast);
+}
+
+.pdf-modal-close-btn:hover {
+  background-color: var(--accent);
+  color: #FFFFFF;
+  border-color: var(--accent);
+  transform: scale(1.06);
+}
+
+.pdf-modal-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 220px;
+  max-height: calc(90vh - 64px);
+  overflow: auto;
+  touch-action: pan-x pan-y;
+  padding: 1.25rem;
+  background: #17273D;
+}
+
+.pdf-modal-body.is-pannable {
+  cursor: grab;
+}
+
+.pdf-modal-body.is-pannable.is-grabbing,
+.pdf-modal-body.is-pannable.is-grabbing * {
+  cursor: grabbing !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+[data-theme="light"] .pdf-modal-body {
+  background: #E2E8F0;
+}
+
+.pdf-modal-body [hidden] {
+  display: none !important;
+}
+
+.pdf-loading-state {
+  margin: 4rem auto;
+  text-align: center;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.pdf-canvas-list {
+  width: max-content;
+  min-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.pdf-page-canvas {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 6px;
+  background: #FFFFFF;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
+  -webkit-user-drag: none;
+}
+
+.pdf-fallback-frame {
+  width: 100%;
+  height: 100%;
+  min-height: 65vh;
+  border: none;
+  border-radius: 6px;
+  background: #FFFFFF;
+}
+
 /* --------------------------------------------------------------------------
    12. RESPONSIVE BREAKPOINTS (MATCHING ./assets/wireframe/Responsive.png)
    -------------------------------------------------------------------------- */
@@ -3401,6 +3630,47 @@ a.credential-item:hover {
   .certificate-dialog {
     width: 95vw;
     max-height: 85vh;
+  }
+
+  .pdf-dialog {
+    width: 95vw;
+    height: auto;
+    max-height: 88vh;
+  }
+
+  .pdf-modal-card {
+    max-height: 88vh;
+  }
+
+  .pdf-modal-header {
+    flex-wrap: wrap;
+    padding: 0.65rem 0.75rem;
+    gap: 0.55rem;
+  }
+
+  .pdf-modal-title-group {
+    flex: 1 1 auto;
+  }
+
+  .pdf-modal-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .pdf-modal-title {
+    font-size: 0.94rem;
+  }
+
+  .pdf-modal-download-btn {
+    padding: 0.42rem 0.8rem;
+    font-size: 0.8rem;
+    margin-left: auto;
+  }
+
+  .pdf-modal-body {
+    padding: 0.65rem;
+    min-height: 180px;
+    max-height: calc(88vh - 96px);
   }
 
   .certificate-close-btn {
