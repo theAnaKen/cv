@@ -3285,6 +3285,11 @@ a.credential-item:hover {
   -webkit-user-select: none;
 }
 
+.pdf-modal-body.is-pinching,
+.pdf-modal-body.is-pinching * {
+  touch-action: none;
+}
+
 [data-theme="light"] .pdf-modal-body {
   background: #E2E8F0;
 }

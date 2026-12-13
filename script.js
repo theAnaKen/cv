@@ -563,9 +563,25 @@ document.addEventListener('DOMContentLoaded', () => {
   let pdfBaseWidth = 0;
   let pdfLastContainerW = 0;
   let pdfZoom = 1.0;
+  let pdfRenderedZoom = 1.0;
   let pdfRenderToken = 0;
   let pdfUsingFallback = false;
   let pdfLastFocused = null;
+  let endPinchGesture = () => {};
+
+  function clampZoom(value) {
+    return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 100) / 100));
+  }
+
+  function syncPdfBaseWidth() {
+    if (pdfModalBody && pdfModalBody.clientWidth !== pdfLastContainerW) {
+      const bodyStyle = getComputedStyle(pdfModalBody);
+      const hPad = (parseFloat(bodyStyle.paddingLeft) || 0) + (parseFloat(bodyStyle.paddingRight) || 0);
+      pdfBaseWidth = Math.min(Math.max(240, pdfModalBody.clientWidth - hPad), 780);
+      pdfLastContainerW = pdfModalBody.clientWidth;
+    }
+    return pdfBaseWidth || 740;
+  }
 
   function updateZoomUI() {
     if (pdfZoomControls) pdfZoomControls.hidden = pdfUsingFallback;
@@ -625,7 +641,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  async function renderPdfPages(preserveScrollRatio = false) {
+  async function renderPdfPages(scrollMode = 'none') {
     if (!pdfCanvasContainer) return;
     if (location.protocol === 'file:') {
       showPdfIframeFallback();
@@ -637,7 +653,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let scrollXRatio = 0.5;
     let scrollYRatio = 0;
-    if (preserveScrollRatio && pdfModalBody) {
+    if (scrollMode === 'ratio' && pdfModalBody) {
       const maxX = Math.max(1, pdfModalBody.scrollWidth - pdfModalBody.clientWidth);
       const maxY = Math.max(1, pdfModalBody.scrollHeight - pdfModalBody.clientHeight);
       scrollXRatio = maxX > 1 ? pdfModalBody.scrollLeft / maxX : 0.5;
@@ -655,13 +671,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (token !== pdfRenderToken) return;
       }
 
-      if (pdfModalBody && pdfModalBody.clientWidth !== pdfLastContainerW) {
-        const bodyStyle = getComputedStyle(pdfModalBody);
-        const hPad = (parseFloat(bodyStyle.paddingLeft) || 0) + (parseFloat(bodyStyle.paddingRight) || 0);
-        pdfBaseWidth = Math.min(Math.max(240, pdfModalBody.clientWidth - hPad), 780);
-        pdfLastContainerW = pdfModalBody.clientWidth;
-      }
-      const displayW = Math.round((pdfBaseWidth || 740) * pdfZoom);
+      const displayW = Math.round(syncPdfBaseWidth() * pdfZoom);
       const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
 
       const frag = document.createDocumentFragment();
@@ -689,6 +699,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       pdfUsingFallback = false;
+      pdfRenderedZoom = pdfZoom;
       updateZoomUI();
       if (pdfLoadingState) pdfLoadingState.hidden = true;
       if (pdfFallbackFrame) pdfFallbackFrame.hidden = true;
@@ -696,7 +707,7 @@ document.addEventListener('DOMContentLoaded', () => {
       pdfCanvasContainer.appendChild(frag);
       pdfCanvasContainer.hidden = false;
 
-      if (preserveScrollRatio && pdfModalBody) {
+      if (scrollMode === 'ratio' && pdfModalBody) {
         const maxX = Math.max(0, pdfModalBody.scrollWidth - pdfModalBody.clientWidth);
         const maxY = Math.max(0, pdfModalBody.scrollHeight - pdfModalBody.clientHeight);
         pdfModalBody.scrollLeft = Math.round(maxX * scrollXRatio);
@@ -711,10 +722,10 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function setPdfZoom(nextZoom) {
-    const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(nextZoom * 100) / 100));
+    const clamped = clampZoom(nextZoom);
     if (Math.abs(clamped - pdfZoom) < 0.001) return;
     pdfZoom = clamped;
-    renderPdfPages(true);
+    renderPdfPages('ratio');
   }
 
   function openPdfModal() {
@@ -725,24 +736,25 @@ document.addEventListener('DOMContentLoaded', () => {
     document.body.style.overflow = 'hidden';
     updateZoomUI();
     if (!pdfCanvasContainer || pdfCanvasContainer.childElementCount === 0 || (pdfModalBody && pdfModalBody.clientWidth !== pdfLastContainerW)) {
-      renderPdfPages(false);
+      renderPdfPages('none');
     }
     if (pdfCloseBtn) pdfCloseBtn.focus();
   }
 
   function closePdfModal() {
     if (!pdfModal) return;
+    endPinchGesture(false);
     pdfModal.classList.remove('active');
     pdfModal.setAttribute('aria-hidden', 'true');
     document.body.style.overflow = '';
-    if (pdfModalBody) pdfModalBody.classList.remove('is-grabbing');
+    if (pdfModalBody) pdfModalBody.classList.remove('is-grabbing', 'is-pinching');
     if (pdfLastFocused) {
       pdfLastFocused.focus();
       pdfLastFocused = null;
     }
   }
 
-  // Mouse click-and-drag panning inside zoomed / scrollable PDF preview
+  // Mouse click-and-drag panning and two-finger touch pinch-to-zoom inside PDF preview
   if (pdfModalBody) {
     let isPanning = false;
     let panStartX = 0;
@@ -779,6 +791,100 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('pointerup', stopPanning);
     window.addEventListener('pointercancel', stopPanning);
     window.addEventListener('blur', stopPanning);
+
+    let isPinching = false;
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1.0;
+    let pinchAnchorX = 0.5;
+    let pinchAnchorY = 0;
+
+    const getTouchDistance = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+    const getTouchMidpoint = (t1, t2) => ({
+      x: (t1.clientX + t2.clientX) / 2,
+      y: (t1.clientY + t2.clientY) / 2,
+    });
+
+    const startPinch = (e) => {
+      if (pdfUsingFallback || !pdfCanvasContainer || pdfCanvasContainer.hidden) return false;
+      const firstCanvas = pdfCanvasContainer.querySelector('.pdf-page-canvas');
+      if (!firstCanvas || e.touches.length !== 2) return false;
+
+      if (e.cancelable) e.preventDefault();
+      ++pdfRenderToken; // Cancel any pending HiDPI render while fingers resize live canvases
+      syncPdfBaseWidth();
+
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const mid = getTouchMidpoint(t1, t2);
+      const canvasRect = firstCanvas.getBoundingClientRect();
+      const listRect = pdfCanvasContainer.getBoundingClientRect();
+
+      isPinching = true;
+      pinchStartDist = Math.max(10, getTouchDistance(t1, t2));
+      pinchStartZoom = pdfZoom;
+      pinchAnchorX = canvasRect.width > 0 ? (mid.x - canvasRect.left) / canvasRect.width : 0.5;
+      pinchAnchorY = listRect.height > 0 ? (mid.y - listRect.top) / listRect.height : 0;
+      pdfModalBody.classList.add('is-pinching');
+      return true;
+    };
+
+    endPinchGesture = (rerender = true) => {
+      if (!isPinching) return;
+      isPinching = false;
+      pdfModalBody.classList.remove('is-pinching');
+      if (rerender && Math.abs(pdfZoom - pdfRenderedZoom) >= 0.005) {
+        renderPdfPages('keep');
+      }
+    };
+
+    pdfModalBody.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        startPinch(e);
+      } else if (isPinching && e.touches.length !== 2) {
+        endPinchGesture(true);
+      }
+    }, { passive: false });
+
+    pdfModalBody.addEventListener('touchmove', (e) => {
+      if (pdfUsingFallback || !pdfCanvasContainer || pdfCanvasContainer.hidden) return;
+      if (e.touches.length !== 2) {
+        if (isPinching) endPinchGesture(true);
+        return;
+      }
+      if (!isPinching && !startPinch(e)) return;
+      const firstCanvas = pdfCanvasContainer.querySelector('.pdf-page-canvas');
+      if (!firstCanvas) return;
+
+      if (e.cancelable) e.preventDefault();
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist = getTouchDistance(t1, t2);
+      const mid = getTouchMidpoint(t1, t2);
+      const rawZoom = pinchStartZoom * (dist / pinchStartDist);
+      pdfZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(rawZoom * 1000) / 1000));
+      updateZoomUI();
+
+      const targetW = Math.round(syncPdfBaseWidth() * pdfZoom);
+      pdfCanvasContainer.querySelectorAll('.pdf-page-canvas').forEach((canvas) => {
+        canvas.style.width = `${targetW}px`;
+      });
+
+      const newCanvasRect = firstCanvas.getBoundingClientRect();
+      const newListRect = pdfCanvasContainer.getBoundingClientRect();
+      pdfModalBody.scrollLeft += (newCanvasRect.left + pinchAnchorX * newCanvasRect.width) - mid.x;
+      pdfModalBody.scrollTop += (newListRect.top + pinchAnchorY * newListRect.height) - mid.y;
+      updatePanState();
+    }, { passive: false });
+
+    const onTouchEnd = (e) => {
+      if (isPinching && e.touches.length < 2) {
+        endPinchGesture(true);
+      }
+    };
+
+    pdfModalBody.addEventListener('touchend', onTouchEnd, { passive: true });
+    pdfModalBody.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    window.addEventListener('blur', () => endPinchGesture(true));
   }
 
   if (pdfBtn) {
