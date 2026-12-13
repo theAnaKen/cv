@@ -568,6 +568,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let pdfUsingFallback = false;
   let pdfLastFocused = null;
   let endPinchGesture = () => {};
+  let resetTrackpadZoom = () => {};
 
   function clampZoom(value) {
     return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 100) / 100));
@@ -839,6 +840,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function closePdfModal() {
     if (!pdfModal) return;
     endPinchGesture(false);
+    resetTrackpadZoom();
     pdfModal.classList.remove('active');
     pdfModal.setAttribute('aria-hidden', 'true');
     document.body.style.overflow = '';
@@ -927,26 +929,55 @@ document.addEventListener('DOMContentLoaded', () => {
       y: (t1.clientY + t2.clientY) / 2,
     });
 
-    const startPinch = (e) => {
-      if (pdfUsingFallback || !pdfCanvasContainer || pdfCanvasContainer.hidden) return false;
+    const captureZoomAnchor = (clientX, clientY) => {
+      if (pdfUsingFallback || !pdfCanvasContainer || pdfCanvasContainer.hidden) return null;
       const firstCanvas = pdfCanvasContainer.querySelector('.pdf-page-canvas');
-      if (!firstCanvas || e.touches.length !== 2) return false;
+      if (!firstCanvas) return null;
+      const canvasRect = firstCanvas.getBoundingClientRect();
+      const listRect = pdfCanvasContainer.getBoundingClientRect();
+      return {
+        anchorX: canvasRect.width > 0 ? (clientX - canvasRect.left) / canvasRect.width : 0.5,
+        anchorY: listRect.height > 0 ? (clientY - listRect.top) / listRect.height : 0,
+      };
+    };
+
+    const applyLiveZoomAtAnchor = (nextZoom, anchorX, anchorY, clientX, clientY) => {
+      const firstCanvas = pdfCanvasContainer.querySelector('.pdf-page-canvas');
+      if (!firstCanvas) return false;
+      ++pdfRenderToken; // Prevent stale async HiDPI renders from overwriting live gesture state
+      pdfZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(nextZoom * 1000) / 1000));
+      updateZoomUI();
+
+      const targetW = Math.round(syncPdfBaseWidth() * pdfZoom);
+      pdfCanvasContainer.querySelectorAll('.pdf-page-wrapper').forEach((wrapper) => {
+        wrapper.style.width = `${targetW}px`;
+      });
+
+      const newCanvasRect = firstCanvas.getBoundingClientRect();
+      const newListRect = pdfCanvasContainer.getBoundingClientRect();
+      pdfModalBody.scrollLeft += (newCanvasRect.left + anchorX * newCanvasRect.width) - clientX;
+      pdfModalBody.scrollTop += (newListRect.top + anchorY * newListRect.height) - clientY;
+      updatePanState();
+      return true;
+    };
+
+    const startPinch = (e) => {
+      if (e.touches.length !== 2) return false;
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const mid = getTouchMidpoint(t1, t2);
+      const anchor = captureZoomAnchor(mid.x, mid.y);
+      if (!anchor) return false;
 
       if (e.cancelable) e.preventDefault();
       ++pdfRenderToken; // Cancel any pending HiDPI render while fingers resize live canvases
       syncPdfBaseWidth();
 
-      const t1 = e.touches[0];
-      const t2 = e.touches[1];
-      const mid = getTouchMidpoint(t1, t2);
-      const canvasRect = firstCanvas.getBoundingClientRect();
-      const listRect = pdfCanvasContainer.getBoundingClientRect();
-
       isPinching = true;
       pinchStartDist = Math.max(10, getTouchDistance(t1, t2));
       pinchStartZoom = pdfZoom;
-      pinchAnchorX = canvasRect.width > 0 ? (mid.x - canvasRect.left) / canvasRect.width : 0.5;
-      pinchAnchorY = listRect.height > 0 ? (mid.y - listRect.top) / listRect.height : 0;
+      pinchAnchorX = anchor.anchorX;
+      pinchAnchorY = anchor.anchorY;
       pdfModalBody.classList.add('is-pinching');
       return true;
     };
@@ -975,28 +1006,13 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       if (!isPinching && !startPinch(e)) return;
-      const firstCanvas = pdfCanvasContainer.querySelector('.pdf-page-canvas');
-      if (!firstCanvas) return;
 
       if (e.cancelable) e.preventDefault();
       const t1 = e.touches[0];
       const t2 = e.touches[1];
       const dist = getTouchDistance(t1, t2);
       const mid = getTouchMidpoint(t1, t2);
-      const rawZoom = pinchStartZoom * (dist / pinchStartDist);
-      pdfZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(rawZoom * 1000) / 1000));
-      updateZoomUI();
-
-      const targetW = Math.round(syncPdfBaseWidth() * pdfZoom);
-      pdfCanvasContainer.querySelectorAll('.pdf-page-wrapper').forEach((wrapper) => {
-        wrapper.style.width = `${targetW}px`;
-      });
-
-      const newCanvasRect = firstCanvas.getBoundingClientRect();
-      const newListRect = pdfCanvasContainer.getBoundingClientRect();
-      pdfModalBody.scrollLeft += (newCanvasRect.left + pinchAnchorX * newCanvasRect.width) - mid.x;
-      pdfModalBody.scrollTop += (newListRect.top + pinchAnchorY * newListRect.height) - mid.y;
-      updatePanState();
+      applyLiveZoomAtAnchor(pinchStartZoom * (dist / pinchStartDist), pinchAnchorX, pinchAnchorY, mid.x, mid.y);
     }, { passive: false });
 
     const onTouchEnd = (e) => {
@@ -1007,7 +1023,110 @@ document.addEventListener('DOMContentLoaded', () => {
 
     pdfModalBody.addEventListener('touchend', onTouchEnd, { passive: true });
     pdfModalBody.addEventListener('touchcancel', onTouchEnd, { passive: true });
-    window.addEventListener('blur', () => endPinchGesture(true));
+    window.addEventListener('blur', () => {
+      endPinchGesture(true);
+      resetTrackpadZoom();
+    });
+
+    // Laptop trackpad pinch-to-zoom (Ctrl + wheel / Safari gesture events) scoped strictly to open PDF modal
+    let wheelAnchor = null;
+    let wheelAnchorClientX = 0;
+    let wheelAnchorClientY = 0;
+    let wheelRenderTimer = null;
+    let sawCtrlWheelInGesture = false;
+    let gestureStartZoom = 1.0;
+    let gestureAnchor = null;
+
+    resetTrackpadZoom = () => {
+      clearTimeout(wheelRenderTimer);
+      wheelRenderTimer = null;
+      wheelAnchor = null;
+      gestureAnchor = null;
+      sawCtrlWheelInGesture = false;
+    };
+
+    const schedulePinchHiDpiRender = () => {
+      clearTimeout(wheelRenderTimer);
+      wheelRenderTimer = setTimeout(() => {
+        wheelRenderTimer = null;
+        wheelAnchor = null;
+        if (Math.abs(pdfZoom - pdfRenderedZoom) >= 0.005 && pdfModal && pdfModal.classList.contains('active')) {
+          renderPdfPages('keep');
+        }
+      }, 140);
+    };
+
+    const getFocalPointForModal = (clientX, clientY) => {
+      const bodyRect = pdfModalBody.getBoundingClientRect();
+      const insideBody =
+        clientX >= bodyRect.left && clientX <= bodyRect.right &&
+        clientY >= bodyRect.top && clientY <= bodyRect.bottom;
+      return insideBody
+        ? { x: clientX, y: clientY }
+        : { x: bodyRect.left + bodyRect.width / 2, y: bodyRect.top + bodyRect.height / 2 };
+    };
+
+    if (pdfModal) {
+      pdfModal.addEventListener('wheel', (e) => {
+        if (!pdfModal.classList.contains('active') || !e.ctrlKey) return;
+        e.preventDefault();
+        sawCtrlWheelInGesture = true;
+
+        let dy = e.deltaY;
+        if (e.deltaMode === 1) dy *= 16;
+        else if (e.deltaMode === 2) dy *= 240;
+        if (Math.abs(dy) < 0.01) return;
+
+        // Keep trackpad pinch smooth and continuous while bounding discrete mouse-wheel notches
+        const clampedDy = Math.max(-28, Math.min(28, dy));
+        const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round((pdfZoom * Math.exp(-clampedDy * 0.008)) * 1000) / 1000));
+        if (Math.abs(nextZoom - pdfZoom) < 0.0005) return;
+        const pt = getFocalPointForModal(e.clientX, e.clientY);
+
+        if (!wheelAnchor || Math.abs(pt.x - wheelAnchorClientX) > 2 || Math.abs(pt.y - wheelAnchorClientY) > 2) {
+          wheelAnchor = captureZoomAnchor(pt.x, pt.y);
+          wheelAnchorClientX = pt.x;
+          wheelAnchorClientY = pt.y;
+        }
+        if (!wheelAnchor) return;
+
+        if (applyLiveZoomAtAnchor(nextZoom, wheelAnchor.anchorX, wheelAnchor.anchorY, pt.x, pt.y)) {
+          schedulePinchHiDpiRender();
+        }
+      }, { passive: false });
+
+      // macOS Safari desktop trackpad pinch sends proprietary gesture events
+      pdfModal.addEventListener('gesturestart', (e) => {
+        if (!pdfModal.classList.contains('active')) return;
+        e.preventDefault();
+        sawCtrlWheelInGesture = false;
+        gestureStartZoom = pdfZoom;
+        const pt = typeof e.clientX === 'number' && typeof e.clientY === 'number'
+          ? getFocalPointForModal(e.clientX, e.clientY)
+          : getFocalPointForModal(-1, -1);
+        gestureAnchor = captureZoomAnchor(pt.x, pt.y);
+      }, { passive: false });
+
+      pdfModal.addEventListener('gesturechange', (e) => {
+        if (!pdfModal.classList.contains('active')) return;
+        e.preventDefault();
+        if (sawCtrlWheelInGesture || !gestureAnchor || typeof e.scale !== 'number') return;
+        const pt = typeof e.clientX === 'number' && typeof e.clientY === 'number'
+          ? getFocalPointForModal(e.clientX, e.clientY)
+          : getFocalPointForModal(-1, -1);
+        applyLiveZoomAtAnchor(gestureStartZoom * e.scale, gestureAnchor.anchorX, gestureAnchor.anchorY, pt.x, pt.y);
+      }, { passive: false });
+
+      pdfModal.addEventListener('gestureend', (e) => {
+        if (!pdfModal.classList.contains('active')) return;
+        e.preventDefault();
+        gestureAnchor = null;
+        if (!sawCtrlWheelInGesture && Math.abs(pdfZoom - pdfRenderedZoom) >= 0.005) {
+          renderPdfPages('keep');
+        }
+        sawCtrlWheelInGesture = false;
+      }, { passive: false });
+    }
   }
 
   if (pdfBtn) {
