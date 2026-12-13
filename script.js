@@ -543,6 +543,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // --------------------------------------------------------------------------
   const pdfBtn = document.getElementById('pdfDownloadBtn');
   const pdfModal = document.getElementById('pdfModal');
+  const pdfDialog = pdfModal ? pdfModal.querySelector('.pdf-dialog') : null;
   const pdfBackdrop = document.getElementById('pdfBackdrop');
   const pdfCloseBtn = document.getElementById('pdfCloseBtn');
   const pdfModalBody = document.getElementById('pdfModalBody');
@@ -562,6 +563,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let pdfDocCache = null;
   let pdfBaseWidth = 0;
   let pdfLastContainerW = 0;
+  let pdfLastViewportW = 0;
   let pdfZoom = 1.0;
   let pdfRenderedZoom = 1.0;
   let pdfRenderToken = 0;
@@ -661,13 +663,44 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function syncPdfBaseWidth() {
-    if (pdfModalBody && pdfModalBody.clientWidth !== pdfLastContainerW) {
+    const vw = window.innerWidth;
+    if (vw <= 600) {
+      if (pdfModalBody && (pdfModalBody.clientWidth !== pdfLastContainerW || !pdfBaseWidth)) {
+        const bodyStyle = getComputedStyle(pdfModalBody);
+        const hPad = (parseFloat(bodyStyle.paddingLeft) || 0) + (parseFloat(bodyStyle.paddingRight) || 0);
+        pdfBaseWidth = Math.min(Math.max(240, pdfModalBody.clientWidth - hPad), 780);
+        pdfLastContainerW = pdfModalBody.clientWidth;
+      }
+    } else if (pdfModalBody && (vw !== pdfLastViewportW || !pdfBaseWidth)) {
       const bodyStyle = getComputedStyle(pdfModalBody);
       const hPad = (parseFloat(bodyStyle.paddingLeft) || 0) + (parseFloat(bodyStyle.paddingRight) || 0);
-      pdfBaseWidth = Math.min(Math.max(240, pdfModalBody.clientWidth - hPad), 780);
+      const baselineDialogW = Math.min(vw * 0.9, 920);
+      const availW = Math.floor(baselineDialogW - 12 - hPad);
+      pdfBaseWidth = Math.min(Math.max(240, availW), 780);
       pdfLastContainerW = pdfModalBody.clientWidth;
     }
+    pdfLastViewportW = vw;
     return pdfBaseWidth || 740;
+  }
+
+  function syncPdfDialogWidth(displayW) {
+    if (!pdfDialog) return;
+    const vw = window.innerWidth;
+    if (vw <= 600 || pdfUsingFallback || pdfZoom <= 1.001) {
+      pdfDialog.style.width = '';
+      pdfDialog.style.maxWidth = '';
+      return;
+    }
+    const bodyStyle = pdfModalBody ? getComputedStyle(pdfModalBody) : null;
+    const hPad = bodyStyle
+      ? (parseFloat(bodyStyle.paddingLeft) || 0) + (parseFloat(bodyStyle.paddingRight) || 0)
+      : 40;
+    const baseDialogW = Math.min(920, Math.round(vw * 0.9));
+    const maxViewportW = Math.round(vw * 0.95);
+    const targetDialogW = Math.ceil(displayW + hPad + 14);
+    const expandedW = Math.min(maxViewportW, Math.max(baseDialogW, targetDialogW));
+    pdfDialog.style.width = `${expandedW}px`;
+    pdfDialog.style.maxWidth = `${expandedW}px`;
   }
 
   function updateZoomUI() {
@@ -716,6 +749,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function showPdfIframeFallback() {
     pdfUsingFallback = true;
+    syncPdfDialogWidth(0);
     updateZoomUI();
     updatePanState();
     if (pdfLoadingState) pdfLoadingState.hidden = true;
@@ -802,6 +836,7 @@ document.addEventListener('DOMContentLoaded', () => {
       pdfCanvasContainer.innerHTML = '';
       pdfCanvasContainer.appendChild(frag);
       pdfCanvasContainer.hidden = false;
+      syncPdfDialogWidth(displayW);
 
       if (scrollMode === 'ratio' && pdfModalBody) {
         const maxX = Math.max(0, pdfModalBody.scrollWidth - pdfModalBody.clientWidth);
@@ -831,8 +866,15 @@ document.addEventListener('DOMContentLoaded', () => {
     pdfModal.setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
     updateZoomUI();
-    if (!pdfCanvasContainer || pdfCanvasContainer.childElementCount === 0 || (pdfModalBody && pdfModalBody.clientWidth !== pdfLastContainerW)) {
+    const needsRender =
+      !pdfCanvasContainer ||
+      pdfCanvasContainer.childElementCount === 0 ||
+      window.innerWidth !== pdfLastViewportW ||
+      (window.innerWidth <= 600 && pdfModalBody && pdfModalBody.clientWidth !== pdfLastContainerW);
+    if (needsRender) {
       renderPdfPages('none');
+    } else if (!pdfUsingFallback) {
+      syncPdfDialogWidth(Math.round(syncPdfBaseWidth() * pdfZoom));
     }
     if (pdfCloseBtn) pdfCloseBtn.focus();
   }
@@ -952,6 +994,7 @@ document.addEventListener('DOMContentLoaded', () => {
       pdfCanvasContainer.querySelectorAll('.pdf-page-wrapper').forEach((wrapper) => {
         wrapper.style.width = `${targetW}px`;
       });
+      syncPdfDialogWidth(targetW);
 
       const newCanvasRect = firstCanvas.getBoundingClientRect();
       const newListRect = pdfCanvasContainer.getBoundingClientRect();
@@ -1155,6 +1198,22 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       setPdfZoom(1.0);
     }
+  });
+
+  let pdfResizeRaf = 0;
+  window.addEventListener('resize', () => {
+    if (!pdfModal || !pdfModal.classList.contains('active') || pdfUsingFallback) return;
+    cancelAnimationFrame(pdfResizeRaf);
+    pdfResizeRaf = requestAnimationFrame(() => {
+      const displayW = Math.round(syncPdfBaseWidth() * pdfZoom);
+      if (pdfCanvasContainer) {
+        pdfCanvasContainer.querySelectorAll('.pdf-page-wrapper').forEach((wrapper) => {
+          wrapper.style.width = `${displayW}px`;
+        });
+      }
+      syncPdfDialogWidth(displayW);
+      updatePanState();
+    });
   });
 
 
